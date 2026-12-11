@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tilelands</title>
+<meta name="claude:search" content="Tilelands is a Carcassonne-style tile-laying board game for the browser. Draw and place landscape tiles so cities, roads and fields line up, then put meeples on them to score points against computer opponents or friends on one screen. It has a pannable, zoomable canvas board with a parchment-and-green medieval look. Similar to Carcassonne.">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#2b2118;--parch:#f4ead2;--parch2:#e9dbb6;--gold:#b88a2e;--green:#3d5a35;--red:#a8402f}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#26331f;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+#app{display:flex;height:100%}
+#stage{position:relative;flex:1;min-width:0;background:#2a3a26}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
+#cv.pick{cursor:pointer}
+#banner{position:absolute;left:12px;top:12px;max-width:calc(100% - 100px);background:rgba(244,234,210,.95);border:2px solid var(--gold);border-radius:10px;padding:7px 13px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.35);pointer-events:none}
+#banner small{display:block;font-weight:400;opacity:.8}
+#picker{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:10px;padding:10px 14px;background:rgba(244,234,210,.95);border:2px solid var(--gold);border-radius:12px;box-shadow:0 4px 14px rgba(0,0,0,.45);z-index:3}
+#picker.hide{display:none}
+#picker .back{width:64px;height:64px;border-radius:6px;border:2px solid #4a2d14;cursor:pointer;color:#f1d27a;font:800 28px Cinzel,Georgia,serif;background:repeating-linear-gradient(45deg,#7b4a24 0 6px,#6a3d1c 6px 12px);box-shadow:0 3px 6px rgba(0,0,0,.4);transition:transform .12s}
+#picker .back:hover{transform:translateY(-8px) rotate(-3deg)}
+#picker small{align-self:center;max-width:90px;line-height:1.2;font-size:12px}
+input{font:inherit;padding:9px 11px;border:2px solid var(--gold);border-radius:8px;background:#fffaf0;width:100%;color:var(--ink)}
+.row{display:flex;gap:8px;align-items:center}.row .btn{white-space:nowrap}
+.hide{display:none!important}
+.msg{min-height:1.3em;margin:10px 0 0;font-size:13px}.msg.bad{color:#a12a1f;font-weight:600}
+.sep{display:flex;align-items:center;gap:10px;margin:14px 0 0;opacity:.7;font-size:12px}.sep:before,.sep:after{content:"";flex:1;height:1px;background:rgba(0,0,0,.25)}
+.card .btn.wide{width:100%;margin-top:10px;padding:10px 14px}
+.codeBox{text-align:center;margin:6px 0 10px}.codeBox small{display:block;opacity:.7}
+.codeBox b{font:800 42px/1.1 Cinzel,Georgia,serif;letter-spacing:.18em;color:var(--green)}
+#olSeats{list-style:none;padding:0;margin:12px 0}
+#olSeats li{display:flex;align-items:center;gap:10px;padding:8px 12px;margin:5px 0;border-radius:9px;background:var(--parch2);font-weight:600}
+#olSeats .dot{width:14px;height:14px;border-radius:50%;background:var(--c);border:2px solid rgba(0,0,0,.5)}
+#olSeats .nm{flex:1}#olSeats small{font-weight:400;opacity:.75}
+#olSeats .x{border:0;background:none;font-size:16px;opacity:.6}#olSeats .x:hover{opacity:1}
+#roomTag{font:700 12px Cinzel,Georgia,serif;letter-spacing:.1em;opacity:.7;margin-top:-6px}
+#overNote{text-align:center;margin:0 0 10px;opacity:.8}
+.card .row.sp{margin-top:8px}
+@media(max-width:780px){#picker .back{width:48px;height:48px;font-size:22px}#picker small{display:none}#picker{gap:7px;padding:8px 10px}}
+#zoom{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px}
+#zoom button{width:38px;height:38px;border-radius:9px;border:2px solid var(--gold);background:var(--parch);font-size:18px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+#zoom button:hover{background:#fff6dc}
+#side{width:310px;flex:none;background:var(--parch);border-left:3px solid var(--gold);display:flex;flex-direction:column;padding:12px;gap:10px;overflow:hidden}
+h1,h2{font-family:Cinzel,Georgia,serif;margin:0;letter-spacing:.04em}
+#side h1{font-size:22px;color:var(--green)}
+#players{display:flex;flex-direction:column;gap:6px}
+.pl{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:2px 8px;padding:6px 9px;border-radius:9px;border:2px solid transparent;background:var(--parch2)}
+.pl.on{border-color:var(--c);background:#fff4d2;box-shadow:0 0 0 2px rgba(184,138,46,.35)}
+.pl .dot{width:12px;height:12px;border-radius:50%;background:var(--c);border:2px solid rgba(0,0,0,.5)}
+.pl b{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl .sc{font:800 20px Cinzel,Georgia,serif;font-variant-numeric:tabular-nums}
+.pl .mp{grid-column:1/4;display:flex;gap:2px;height:16px}
+.pl .mp svg{width:15px;height:16px}
+#turn{display:flex;gap:10px;align-items:center;background:var(--parch2);padding:8px;border-radius:10px}
+#prevwrap{position:relative;width:84px;height:84px;flex:none}
+#prev{width:84px;height:84px;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,.4);display:block}
+#turn .col{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
+.btn{border:2px solid var(--gold);background:#fff6dc;border-radius:8px;padding:6px 10px;font-weight:600}
+.btn:hover:not(:disabled){background:#ffe9a8}
+.btn:disabled{opacity:.4;cursor:default}
+.primary{background:var(--green);color:#fff;border-color:#2a4024;padding:10px 18px;font-size:16px;border-radius:10px}
+.primary:hover{background:#4a6d40!important}
+#left{font-size:13px;opacity:.85}
+#hint{min-height:2.7em;font-size:13px}
+#log{flex:1;min-height:60px;overflow:auto;font-size:13px;display:flex;flex-direction:column;gap:3px;border-top:1px solid rgba(0,0,0,.15);padding-top:8px}
+#log div{padding-left:8px;border-left:4px solid var(--c,#999)}
+.overlay{position:fixed;inset:0;background:rgba(20,28,16,.72);display:flex;align-items:center;justify-content:center;z-index:10;padding:16px;overflow:auto}
+.overlay.hide{display:none}
+.card{background:var(--parch);border:3px solid var(--gold);border-radius:16px;padding:24px 28px;max-width:470px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.card h1{font-size:34px;color:var(--green);text-align:center}
+.card .tag{text-align:center;margin:4px 0 16px;opacity:.8}
+.card label{display:block;font-weight:700;margin:12px 0 5px}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;padding:8px;border:2px solid var(--gold);background:#fff6dc;border-radius:8px;font-weight:600}
+.seg button.on{background:var(--green);color:#fff;border-color:#2a4024}
+.card .primary{width:100%;margin-top:18px}
+details{margin-top:14px;font-size:13px}
+summary{cursor:pointer;font-weight:700}
+details ul{padding-left:18px;margin:8px 0 0}
+details li{margin:4px 0}
+#rank{list-style:none;padding:0;margin:14px 0}
+#rank li{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:9px;background:var(--parch2);margin:6px 0;font-weight:600}
+#rank li.win{background:#ffe9a8;border:2px solid var(--gold)}
+#rank .dot{width:14px;height:14px;border-radius:50%;background:var(--c);border:2px solid rgba(0,0,0,.5)}
+#rank .s{margin-left:auto;font:800 20px Cinzel,Georgia,serif}
+#rank small{font-weight:400;opacity:.75;display:block}
+@media(max-width:780px){
+ #app{flex-direction:column}
+ #side{width:auto;max-height:50%;border-left:0;border-top:3px solid var(--gold);padding:8px;gap:7px}
+ #side h1{display:none}
+ #players{flex-direction:row;flex-wrap:wrap}
+ .pl{flex:1;min-width:46%;padding:4px 7px}
+ .pl .sc{font-size:17px}
+ #prevwrap,#prev{width:64px;height:64px}
+ #log{display:none}
+ #hint{min-height:0}
+}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="stage">
+  <canvas id="cv"></canvas>
+  <div id="banner">Loading…</div>
+  <div id="picker"></div>
+  <div id="zoom"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button><button id="zfit" title="Fit board">⤢</button></div>
+ </div>
+ <aside id="side">
+  <h1>Tilelands</h1>
+  <div id="roomTag"></div>
+  <div id="players"></div>
+  <div id="turn">
+   <div id="prevwrap"><canvas id="prev" width="168" height="168"></canvas></div>
+   <div class="col">
+    <button class="btn" id="rot">↻ Rotate (R)</button>
+    <button class="btn" id="skip" disabled>No meeple (S)</button>
+    <button class="btn" id="undo" disabled>↶ Undo move (U)</button>
+    <div id="left"></div>
+   </div>
+  </div>
+  <div id="hint"></div>
+  <div id="log"></div>
+  <button class="btn hide" id="leave">Leave game</button>
+ </aside>
+</div>
+
+<div id="setup" class="overlay">
+ <div class="card">
+  <h1>Tilelands</h1>
+  <p class="tag">Lay tiles. Claim cities, roads and cloisters. Outscore your rivals.</p>
+  <label>Players</label>
+  <div class="seg" id="segN"><button data-v="2" class="on">2</button><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button></div>
+  <label>Opponents</label>
+  <div class="seg" id="segM"><button data-v="ai" class="on">Computer</button><button data-v="hot">Friends (pass &amp; play)</button></div>
+  <button class="btn primary" id="start">Start game</button>
+  <div class="sep">or play with friends on their own devices</div>
+  <button class="btn wide" id="olOpen">🌐 Play online with a room code</button>
+  <details>
+   <summary>How to play</summary>
+   <ul>
+    <li><b>Place a tile</b> next to the ones on the board so every touching edge matches: city to city, road to road, field to field. A tile also can't go where it would leave a city, road or cloister that no remaining tile could ever complete (unless every spot does). Press <b>R</b> to rotate; valid spots are outlined.</li>
+    <li><b>Then place one meeple</b> (optional) on the tile you just placed: a knight in a city, a robber on a road or a monk in a cloister (there are no farmers). The feature must not already hold a meeple, even a connected one, and it must still be completable: if a city, road or cloister is boxed in so no remaining tile can finish it, you can't claim it.</li>
+    <li><b>Completed features score.</b> City: 2 per tile plus 2 per shield. Road: 1 per tile. Cloister: 9 once all 8 neighbours are placed. Whoever has the most meeples on it scores; ties share. Meeples then return to you.</li>
+    
+    <li><b>Undo:</b> the ↶ Undo button (or <b>U</b>) takes back the last move. Mid-turn it returns your tile to your hand; at the start of your turn it reverts the previous player's move, including its meeple and any points it scored.</li>
+    <li><b>When the tiles run out</b>, unfinished roads and cities score 1 per tile (and per shield), cloisters score 1 per tile in the 3×3 block. Highest score wins.</li>
+   </ul>
+  </details>
+ </div>
+</div>
+
+<div id="online" class="overlay hide">
+ <div class="card">
+  <h1>Play online</h1>
+  <div id="olMenu">
+   <p class="tag">Create a room and share its code, or join a friend's room.</p>
+   <label for="olName">Your name</label>
+   <input id="olName" maxlength="14" placeholder="Your name" autocomplete="off">
+   <button class="btn primary" id="olCreate">Create a room</button>
+   <label for="olCode">…or join with a room code</label>
+   <div class="row"><input id="olCode" maxlength="5" placeholder="K7QMA" autocomplete="off"><button class="btn" id="olJoin">Join</button></div>
+   <p id="olMsg" class="msg"></p>
+   <button class="btn" id="olBack">← Back</button>
+  </div>
+  <div id="olLobby" class="hide">
+   <div class="codeBox"><small>Room code</small><b id="olRoom">·····</b></div>
+   <div class="row"><button class="btn" id="olCopyCode">Copy code</button><button class="btn" id="olCopyLink">Copy invite link</button></div>
+   <ol id="olSeats"></ol>
+   <div class="row" id="olHostBtns"><button class="btn" id="olAddBot">+ Computer player</button><button class="btn primary" id="olStart" style="flex:1">Start game</button></div>
+   <p id="olWait" class="msg"></p>
+   <button class="btn" id="olLeave">Leave room</button>
+  </div>
+ </div>
+</div>
+
+<div id="over" class="overlay hide">
+ <div class="card">
+  <h1 id="overTitle">Game over</h1>
+  <ol id="rank"></ol>
+  <p id="overNote"></p>
+  <button class="btn primary" id="again">Play again</button>
+  <button class="btn wide" id="overLeave" style="display:none">Leave room</button>
+ </div>
+</div>
+
+<script>
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DIRS=[[0,-1],[1,0],[0,1],[-1,0]];            // N E S W
+const PCOL=['#d8453d','#3a7bd5','#e6b422','#4b4b55','#8e5bc9'];
+const AINAMES=['Baron Vance','Dame Isolde','Friar Tuck','Lady Mara'];
+const MEEPLE_NAME={C:'Knight',R:'Robber',F:'Farmer',M:'Monk'};
+const WHERE={C:'in a city',R:'on a road',F:'in a field',M:'in the cloister'};
+
+/* Tile set: the classic 72-tile distribution. e = edges N,E,S,W; cl/rl = linked city / road edge groups */
+const DEFS=[
+ {id:'A',e:'FFRF',clo:1,n:2},
+ {id:'B',e:'FFFF',clo:1,n:4},
+ {id:'C',e:'CCCC',cl:[[0,1,2,3]],sh:1,n:1},
+ {id:'D',e:'CRFR',rl:[[1,3]],n:4},
+ {id:'E',e:'CFFF',n:5},
+ {id:'F',e:'FCFC',cl:[[1,3]],sh:1,n:2},
+ {id:'G',e:'CFCF',cl:[[0,2]],n:1},
+ {id:'H',e:'CFCF',n:3},
+ {id:'I',e:'CFFC',n:2},
+ {id:'J',e:'CRRF',rl:[[1,2]],n:3},
+ {id:'K',e:'CFRR',rl:[[2,3]],n:3},
+ {id:'L',e:'CRRR',n:3},
+ {id:'M',e:'CFFC',cl:[[0,3]],sh:1,n:2},
+ {id:'N',e:'CFFC',cl:[[0,3]],n:3},
+ {id:'O',e:'CRRC',cl:[[0,3]],rl:[[1,2]],sh:1,n:2},
+ {id:'P',e:'CRRC',cl:[[0,3]],rl:[[1,2]],n:3},
+ {id:'Q',e:'CCFC',cl:[[0,1,3]],sh:1,n:1},
+ {id:'R',e:'CCFC',cl:[[0,1,3]],n:3},
+ {id:'S',e:'CCRC',cl:[[0,1,3]],sh:1,n:2},
+ {id:'T',e:'CCRC',cl:[[0,1,3]],n:1},
+ {id:'U',e:'RFRF',rl:[[0,2]],n:8},
+ {id:'V',e:'FFRR',rl:[[2,3]],n:9},
+ {id:'W',e:'FRRR',n:4},
+ {id:'X',e:'RRRR',n:1}
+];
+
+/* ---------- tile geometry ---------- */
+// point in edge frame: u runs clockwise along edge (0..1), v is depth inward
+const P=(e,u,v)=>e===0?[u,v]:e===1?[1-v,u]:e===2?[1-u,1-v]:[v,1-u];
+
+function orient(d,rot){
+ const edges=[];for(let b=0;b<4;b++)edges[(b+rot)%4]=d.e[b];
+ const mp=g=>g.map(b=>(b+rot)%4);
+ const cl=(d.cl||[]).map(mp),rl=(d.rl||[]).map(mp);
+ return {id:d.id,rot,edges,cl,rl,sh:!!d.sh,clo:!!d.clo,key:d.id+rot,sig:edges.join('')+JSON.stringify(cl)+JSON.stringify(rl)};
+}
+
+/* Split a tile into segments (city / road / field / cloister) using 12 edge slots (3 per edge). */
+function buildSegs(o){
+ const p=Array.from({length:12},(_,i)=>i);
+ const f=x=>{while(p[x]!==x){p[x]=p[p[x]];x=p[x];}return x;};
+ const u=(a,b)=>{p[f(a)]=f(b);};
+ const typ=s=>{const e=(s/3)|0,i=s%3,c=o.edges[e];return c==='C'?'C':(c==='R'&&i===1)?'R':'F';};
+ const roadArms=o.edges.filter(c=>c==='R').length;
+ for(let e=0;e<4;e++)if(o.edges[e]==='C'){u(e*3,e*3+1);u(e*3+1,e*3+2);}
+ for(const g of o.cl)for(let k=1;k<g.length;k++)u(g[0]*3,g[k]*3);
+ for(const g of o.rl)for(let k=1;k<g.length;k++)u(g[0]*3+1,g[k]*3+1);
+ // field connectivity: walk the ring of slots; grass flows around a "dangling" city/road but not across a wall
+ const grp=e=>{const g=o.cl.find(g=>g.includes(e));return g?[...g].sort((a,b)=>a-b):[e];};
+ const contiguous=ed=>ed.length!==2||(ed[1]-ed[0]+4)%4===1||(ed[0]-ed[1]+4)%4===1;
+ const dang=s=>{const t=typ(s),e=(s/3)|0;
+  if(t==='C')return contiguous(grp(e))&&!(roadArms===1&&!o.clo);
+  if(t==='R')return roadArms===1&&!!o.clo;
+  return false;};
+ for(let s=0;s<12;s++){
+  if(typ(s)!=='F')continue;
+  for(const d of [1,11]){
+   let n=(s+d)%12,ok=true;
+   while(typ(n)!=='F'){if(!dang(n)){ok=false;break;}n=(n+d)%12;if(n===s){ok=false;break;}}
+   if(ok&&n!==s)u(s,n);
+  }
+ }
+ const idx=new Map(),segs=[],slotSeg=Array(12);
+ for(let s=0;s<12;s++){
+  const r=f(s);
+  if(!idx.has(r)){idx.set(r,segs.length);segs.push({type:typ(s),slots:[],edges:[],shield:false,adj:[]});}
+  const si=idx.get(r);segs[si].slots.push(s);slotSeg[s]=si;
+  const e=(s/3)|0;if(!segs[si].edges.includes(e)&&segs[si].type!=='F')segs[si].edges.push(e);
+ }
+ segs.forEach(sg=>sg.edges.sort((a,b)=>a-b));
+ if(o.sh){const c=segs.find(s=>s.type==='C');if(c)c.shield=true;}
+ if(o.clo)segs.push({type:'M',slots:[],edges:[],shield:false,adj:[]});
+ // fields next to cities (for farm scoring)
+ segs.forEach((sg,ci)=>{if(sg.type!=='C')return;
+  for(const s of sg.slots)for(const n of [(s+11)%12,(s+1)%12]){
+   const fs=slotSeg[n];if(segs[fs].type==='F'&&!segs[fs].adj.includes(ci))segs[fs].adj.push(ci);}
+ });
+ // meeple anchors
+ const sp=(s,v)=>{const e=(s/3)|0,i=s%3;return P(e,(i+.5)/3,v);};
+ segs.forEach(sg=>{
+  if(sg.type==='C'||sg.type==='R'){
+   const v=sg.type==='C'?.3:.28;let ax=0,ay=0;
+   sg.edges.forEach(e=>{const q=P(e,.5,v);ax+=q[0];ay+=q[1];});
+   const n=sg.edges.length;ax/=n;ay/=n;
+   if(sg.type==='C'&&n>1){ax=ax*.6+.2;ay=ay*.6+.2;}
+   sg.pt=[ax,ay];
+   if(sg.shield)sg.sh=P(sg.edges[0],.5,.14);
+  }else if(sg.type==='F'){
+   const c=sg.slots.map(s=>sp(s,.22));
+   let ax=0,ay=0;c.forEach(q=>{ax+=q[0];ay+=q[1];});ax/=c.length;ay/=c.length;
+   const near=Math.hypot(ax-.5,ay-.5)<.15;
+   let best=c[0],bd=near?-1:1e9;
+   for(const q of c){const d=near?Math.hypot(q[0]-.5,q[1]-.5):Math.hypot(q[0]-ax,q[1]-ay);
+    if(near?d>bd:d<bd){bd=d;best=q;}}
+   sg.pt=best;
+  }else sg.pt=[.5,.56];
+ });
+ return {segs,slotSeg};
+}
+const SEGC=new Map();
+const makeTile=(x,y,o)=>{let g=SEGC.get(o.key);if(!g){g=buildSegs(o);SEGC.set(o.key,g);}return {x,y,o,...g};};
+const PO={};
+for(const d of DEFS){const seen=new Set();PO[d.id]=[];for(let r=0;r<4;r++){const o=orient(d,r);if(!seen.has(o.sig)){seen.add(o.sig);PO[d.id].push(o);}}}
+
+/* ---------- tile art ---------- */
+const FIELD='#a3c76b',CITY='#c98f55',CITYD='#6c4423',ROAD='#f6ebc9',ROADD='#a68a58';
+function cityPaths(ed){
+ const fill=new Path2D(),line=new Path2D(),n=ed.length;
+ if(n===1){const e=ed[0];
+  fill.moveTo(...P(e,0,0));fill.lineTo(...P(e,1,0));fill.lineTo(...P(e,.92,.14));fill.quadraticCurveTo(...P(e,.5,.46),...P(e,.08,.14));fill.closePath();
+  line.moveTo(...P(e,1,0));line.lineTo(...P(e,.92,.14));line.quadraticCurveTo(...P(e,.5,.46),...P(e,.08,.14));line.lineTo(...P(e,0,0));
+ }else if(n===2){
+  let a=ed[0],b=ed[1];
+  if((b-a+4)%4===1){/* a then b */}else if((a-b+4)%4===1){[a,b]=[b,a];}
+  else{ // opposite edges
+   fill.moveTo(...P(a,0,0));fill.lineTo(...P(a,1,0));fill.quadraticCurveTo(...P(a,.36,.5),...P(a,1,1));fill.lineTo(...P(a,0,1));fill.quadraticCurveTo(...P(a,.64,.5),...P(a,0,0));fill.closePath();
+   line.moveTo(...P(a,1,0));line.quadraticCurveTo(...P(a,.36,.5),...P(a,1,1));
+   line.moveTo(...P(a,0,1));line.quadraticCurveTo(...P(a,.64,.5),...P(a,0,0));
+   return {fill,line};
+  }
+  const K=P(a,1,0),A=P(a,0,0),B=P(b,1,0);
+  const ct=[.5+(.5-K[0])*.7,.5+(.5-K[1])*.7];
+  fill.moveTo(...A);fill.lineTo(...K);fill.lineTo(...B);fill.quadraticCurveTo(...ct,...A);fill.closePath();
+  line.moveTo(...B);line.quadraticCurveTo(...ct,...A);
+ }else if(n===3){
+  let e0=ed.find(e=>!ed.includes((e+3)%4));const e1=(e0+1)%4,e2=(e0+2)%4;
+  fill.moveTo(...P(e0,0,0));fill.lineTo(...P(e0,1,0));fill.lineTo(...P(e1,1,0));fill.lineTo(...P(e2,1,0));
+  fill.lineTo(...P(e2,1,.26));fill.quadraticCurveTo(...P(e1,.5,.4),...P(e0,0,.26));fill.closePath();
+  line.moveTo(...P(e2,1,.26));line.quadraticCurveTo(...P(e1,.5,.4),...P(e0,0,.26));
+ }else{fill.rect(0,0,1,1);}
+ return {fill,line};
+}
+function drawArt(c,o,segs){
+ c.save();
+ c.fillStyle=FIELD;c.fillRect(0,0,1,1);
+ let h=0;for(const ch of o.key)h=(h*31+ch.charCodeAt(0))>>>0;
+ const rnd=()=>{h=(h*1664525+1013904223)>>>0;return h/4294967296;};
+ for(let i=0;i<30;i++){const x=rnd(),y=rnd();c.fillStyle=i%2?'rgba(255,255,255,.14)':'rgba(55,95,25,.13)';c.beginPath();c.arc(x,y,.01+rnd()*.012,0,6.3);c.fill();}
+ const rs=segs.filter(s=>s.type==='R'),rp=new Path2D();
+ rs.forEach(s=>{const m=s.edges.map(e=>P(e,.5,0));rp.moveTo(...m[0]);if(m.length===2)rp.quadraticCurveTo(.5,.5,...m[1]);else rp.lineTo(.5,.5);});
+ c.lineCap='butt';c.lineJoin='round';
+ c.strokeStyle=ROADD;c.lineWidth=.17;c.stroke(rp);c.strokeStyle=ROAD;c.lineWidth=.11;c.stroke(rp);
+ if(rs.length>=3){c.fillStyle=ROAD;c.strokeStyle=ROADD;c.lineWidth=.025;c.beginPath();c.arc(.5,.5,.075,0,6.3);c.fill();c.stroke();}
+ for(const s of segs){if(s.type!=='C')continue;
+  const {fill,line}=cityPaths(s.edges);
+  c.fillStyle=CITY;c.fill(fill);
+  c.save();c.clip(fill);c.strokeStyle='rgba(120,70,30,.22)';c.lineWidth=.012;
+  for(let k=-1;k<2.2;k+=.13){c.beginPath();c.moveTo(0,k);c.lineTo(1,k);c.stroke();}
+  c.restore();
+  c.strokeStyle=CITYD;c.lineWidth=.045;c.lineJoin='round';c.stroke(line);
+ }
+ for(const s of segs){if(!s.shield)continue;const [x,y]=s.sh;
+  c.save();c.translate(x,y);c.beginPath();
+  c.moveTo(-.07,-.08);c.lineTo(.07,-.08);c.lineTo(.07,.02);c.quadraticCurveTo(.07,.1,0,.13);c.quadraticCurveTo(-.07,.1,-.07,.02);c.closePath();
+  c.fillStyle='#2d5ea8';c.fill();c.strokeStyle='#f1d27a';c.lineWidth=.022;c.stroke();
+  c.fillStyle='#f1d27a';c.fillRect(-.012,-.06,.024,.15);c.restore();}
+ if(o.clo){
+  c.lineWidth=.025;c.strokeStyle='#5d4a2c';
+  c.fillStyle='#efe3c4';c.beginPath();c.rect(.34,.47,.32,.2);c.fill();c.stroke();
+  c.fillStyle='#b8402f';c.beginPath();c.moveTo(.29,.47);c.lineTo(.5,.27);c.lineTo(.71,.47);c.closePath();c.fill();c.stroke();
+  c.fillStyle='#5d4a2c';c.fillRect(.47,.56,.06,.11);
+  c.fillRect(.495,.17,.012,.1);c.fillRect(.47,.2,.062,.014);
+ }
+ c.restore();
+}
+const imgCache=new Map();
+function tileImg(o){
+ let c=imgCache.get(o.key);if(c)return c;
+ c=document.createElement('canvas');c.width=c.height=192;
+ const x=c.getContext('2d');x.setTransform(192,0,0,192,0,0);
+ drawArt(x,o,buildSegs(o).segs);imgCache.set(o.key,c);return c;
+}
+function drawMeeple(c,x,y,sz,color,lying,alpha){
+ c.save();c.globalAlpha=alpha==null?1:alpha;c.translate(x,y);c.scale(sz,sz);if(lying)c.rotate(Math.PI/2);
+ c.beginPath();
+ c.moveTo(0,-.18);c.lineTo(.14,-.14);c.lineTo(.38,.02);c.lineTo(.26,.12);c.lineTo(.14,.04);c.lineTo(.2,.4);c.lineTo(0,.3);c.lineTo(-.2,.4);c.lineTo(-.14,.04);c.lineTo(-.26,.12);c.lineTo(-.38,.02);c.lineTo(-.14,-.14);c.closePath();
+ c.moveTo(.15,-.3);c.arc(0,-.3,.15,0,6.3);
+ c.fillStyle=color;c.fill();c.lineWidth=.05;c.strokeStyle='rgba(0,0,0,.75)';c.lineJoin='round';c.stroke();
+ c.restore();
+}
+const meepleSVG=(col,used)=>`<svg viewBox="-.45 -.48 .9 .92" style="opacity:${used?.22:1}"><path d="M0 -.18L.14 -.14L.38 .02L.26 .12L.14 .04L.2 .4L0 .3L-.2 .4L-.14 .04L-.26 .12L-.38 .02L-.14 -.14Z" fill="${col}" stroke="#000" stroke-opacity=".7" stroke-width=".05"/><circle cx="0" cy="-.3" r=".15" fill="${col}" stroke="#000" stroke-opacity=".7" stroke-width=".05"/></svg>`;
+
+/* ---------- game state ---------- */
+const S={net:{role:'local',myIdx:0},logArr:[],popLog:[],popSeq:0,snaps:[],board:new Map(),players:[],cur:0,deck:[],tile:null,rot:0,phase:'setup',meeples:[],lastKey:null,lastPlayer:0,
+ validMap:new Map(),options:[],hover:null,hoverSpot:-1,busy:false,pops:[],placed:0};
+let setupN=2,setupMode='ai';
+const view={cx:.5,cy:.5,tx:.5,ty:.5,s:96};
+const cv=$('cv'),ctx=cv.getContext('2d');
+let W=0,H=0,dpr=1,dirty=true;
+const pname=i=>S.players[i].name;
+const isHuman=()=>canAct()&&(S.net.role==='local'||S.cur===S.net.myIdx);
+const deckN=()=>S.net.role==='client'?S.deckN||0:S.deck.length;
+
+function log(msg,pi){
+ S.logArr.push({m:msg,pi:pi==null?null:pi});if(S.logArr.length>80)S.logArr.shift();
+ const d=document.createElement('div');d.textContent=msg;
+ d.style.setProperty('--c',pi==null?'#999':PCOL[S.players[pi].ci]);
+ const L=$('log');L.prepend(d);while(L.children.length>60)L.lastChild.remove();
+}
+
+/* ---------- board logic ---------- */
+function frontier(){
+ const set=new Set();
+ for(const t of S.board.values())for(const [dx,dy] of DIRS){const k=(t.x+dx)+','+(t.y+dy);if(!S.board.has(k))set.add(k);}
+ return [...set].map(k=>k.split(',').map(Number));
+}
+function validAt(x,y,o){
+ if(S.board.has(x+','+y))return false;let n=0;
+ for(let e=0;e<4;e++){const nt=S.board.get((x+DIRS[e][0])+','+(y+DIRS[e][1]));
+  if(nt){n++;if(nt.o.edges[(e+2)%4]!==o.edges[e])return false;}}
+ return n>0;
+}
+const TN={C:'city',R:'road',F:'field'},DN=['top','right','bottom','left'];
+function neighborEdge(x,y,e){const nt=S.board.get((x+DIRS[e][0])+','+(y+DIRS[e][1]));return nt?nt.o.edges[(e+2)%4]:null;}
+function mismatches(x,y,o){const out=[];for(let e=0;e<4;e++){const t=neighborEdge(x,y,e);if(t&&t!==o.edges[e])out.push({e,mine:o.edges[e],theirs:t});}return out;}
+function placeHint(c){
+ if(S.board.has(c[0]+','+c[1]))return '';
+ const req=[];for(let e=0;e<4;e++){const t=neighborEdge(c[0],c[1],e);if(t)req.push({e,t});}
+ if(!req.length)return 'Tiles must touch the ones already placed.';
+ if(effRot(c[0],c[1])>=0)return 'Click to place here.';
+ if(S.legalOnly&&S.legalOnly.has(c[0]+','+c[1]))return 'Not allowed here: this would leave a city or road that no remaining tile can ever complete.';
+ const need=req.map(q=>`${TN[q.t]} on the ${DN[q.e]}`).join(', ');
+ const mm=mismatches(c[0],c[1],orient(S.tile,S.rot));
+ const m=mm[0];
+ return `Can't go here in any rotation: this spot needs ${need}.`+(m?` (Your ${TN[m.mine]} edge on the ${DN[m.e]} would touch a ${TN[m.theirs]}.)`:'');
+}
+function placementsFor(def){
+ const out=[],os=[0,1,2,3].map(r=>orient(def,r));
+ for(const [x,y] of frontier())for(let r=0;r<4;r++)if(validAt(x,y,os[r]))out.push({x,y,rot:r});
+ return out;
+}
+function getFeature(key,si){
+ const t0=S.board.get(key),type=t0.segs[si].type;
+ const seen=new Set([key+'#'+si]),q=[[key,si]],tiles=new Set(),open=new Set(),cells=new Set();let shields=0;
+ while(q.length){
+  const [k,s]=q.pop(),t=S.board.get(k),seg=t.segs[s];
+  tiles.add(k);if(seg.shield)shields++;
+  for(const sl of seg.slots){
+   const e=(sl/3)|0,i=sl%3,nk=(t.x+DIRS[e][0])+','+(t.y+DIRS[e][1]),nt=S.board.get(nk);
+   if(!nt){if(type==='C'||(type==='R'&&i===1)){open.add(k+':'+e);cells.add(nk);}continue;}
+   const ns=nt.slotSeg[((e+2)%4)*3+2-i],id=nk+'#'+ns;
+   if(!seen.has(id)){seen.add(id);q.push([nk,ns]);}
+  }
+ }
+ const meeples=S.meeples.filter(m=>seen.has(m.key+'#'+m.si));
+ return {type,nodes:seen,tiles,shields,open:open.size,cells,meeples};
+}
+const canon=f=>{let m=null;for(const n of f.nodes)if(m===null||n<m)m=n;return m;};
+function cloisterCount(t){let n=0;for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)if(S.board.has((t.x+dx)+','+(t.y+dy)))n++;return n;}
+function award(f,pts,kind){
+ const cnt={};f.meeples.forEach(m=>cnt[m.p]=(cnt[m.p]||0)+1);
+ const mx=Math.max(...Object.values(cnt));
+ return {kind,pts,winners:Object.keys(cnt).filter(p=>cnt[p]===mx).map(Number),meeples:f.meeples,at:[...f.tiles]};
+}
+function completions(key){
+ const t=S.board.get(key),out=[],done=new Set();
+ t.segs.forEach((seg,si)=>{
+  if(seg.type!=='C'&&seg.type!=='R')return;
+  const f=getFeature(key,si),id=canon(f);if(done.has(id))return;done.add(id);
+  if(f.open>0||!f.meeples.length)return;
+  out.push(award(f,f.type==='C'?2*(f.tiles.size+f.shields):f.tiles.size,f.type==='C'?'city':'road'));
+ });
+ for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
+  const k=(t.x+dx)+','+(t.y+dy),nt=S.board.get(k);
+  if(!nt||!nt.o.clo||cloisterCount(nt)<9)continue;
+  const si=nt.segs.findIndex(s=>s.type==='M'),ms=S.meeples.filter(m=>m.key===k&&m.si===si);
+  if(ms.length)out.push({kind:'cloister',pts:9,winners:[ms[0].p],meeples:ms,at:[k]});
+ }
+ return out;
+}
+function farmCities(f){
+ const set=new Set();
+ for(const n of f.nodes){const [k,si]=n.split('#'),t=S.board.get(k);
+  for(const ci of t.segs[+si].adj){const cf=getFeature(k,ci);if(cf.open===0)set.add(canon(cf));}}
+ return set.size;
+}
+function deadPool(){
+ const seen=new Set(),out=[];
+ for(const d of S.deck){if(seen.has(d.id))continue;seen.add(d.id);for(let r=0;r<4;r++)out.push(orient(d,r));}
+ return out;
+}
+function deckCounts(){const c={};for(const d of S.deck)c[d.id]=(c[d.id]||0)+1;return c;}
+/* Can this city/road still be finished using only tiles left in the pile? Exact search, optimistic if it gets too long. */
+function canComplete(key,si,counts,budget,plan){
+ const f=getFeature(key,si);
+ if(f.open===0)return true;
+ let bestCell=null,bestOpts=null;
+ for(const c of f.cells){
+  const [x,y]=c.split(',').map(Number),req=[0,1,2,3].map(e=>neighborEdge(x,y,e)),opts=[];
+  for(const d of DEFS){if(!counts[d.id])continue;
+   for(const o of PO[d.id]){let ok=true;for(let e=0;e<4;e++)if(req[e]&&req[e]!==o.edges[e]){ok=false;break;}if(ok)opts.push([d,o]);}}
+  if(!opts.length)return false;
+  if(!bestOpts||opts.length<bestOpts.length){bestCell=[x,y];bestOpts=opts;}
+ }
+ const cnt=o=>{let n=0;for(const e of o.edges)if(e===f.type)n++;return n;};
+ bestOpts.sort((a,b)=>cnt(a[1])-cnt(b[1]));
+ const k=bestCell[0]+','+bestCell[1];
+ for(const [d,o] of bestOpts){
+  if(--budget.n<0){if(plan)plan.partial=true;return true;}
+  S.board.set(k,makeTile(bestCell[0],bestCell[1],o));counts[d.id]--;
+  const ok=canComplete(key,si,counts,budget,plan);
+  counts[d.id]++;S.board.delete(k);
+  if(ok){if(plan)plan.push({x:bestCell[0],y:bestCell[1],o});return true;}
+ }
+ return false;
+}
+/* A cloister can be finished only if every empty cell around it can still be filled by some remaining tile. */
+function cloisterOK(tx,ty,counts,total){
+ let empties=0;
+ for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
+  const x=tx+dx,y=ty+dy;if(S.board.has(x+','+y))continue;
+  empties++;
+  const req=[0,1,2,3].map(e=>neighborEdge(x,y,e));let ok=false;
+  for(const d of DEFS){if(!counts[d.id]||ok)continue;
+   for(const o of PO[d.id]){let f=true;for(let e=0;e<4;e++)if(req[e]&&req[e]!==o.edges[e]){f=false;break;}if(f){ok=true;break;}}}
+  if(!ok)return false;
+ }
+ return empties<=total;
+}
+/* A placement is "unsafe" if it newly makes a city, road or cloister impossible to ever complete. */
+function unsafePlacement(def,q,counts,before){
+ const o=orient(def,q.rot),key=q.x+','+q.y,tot=S.deck.length;
+ let skipFeatures=false;
+ for(let e=0;e<4&&!skipFeatures;e++){
+  if(o.edges[e]==='F')continue;
+  const nk=(q.x+DIRS[e][0])+','+(q.y+DIRS[e][1]),nt=S.board.get(nk);if(!nt)continue;
+  const ns=nt.slotSeg[((e+2)%4)*3+1],id=nk+'#'+ns;
+  if(!before.has(id))before.set(id,canComplete(nk,ns,counts,{n:150}));
+  if(!before.get(id))skipFeatures=true;     // already hopeless before this tile: not this tile's fault
+ }
+ const cl=[];
+ for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
+  const ct=S.board.get((q.x+dx)+','+(q.y+dy));
+  if(ct&&ct.o.clo)cl.push([ct,cloisterOK(ct.x,ct.y,counts,tot)]);
+ }
+ S.board.set(key,makeTile(q.x,q.y,o));
+ let bad=false;
+ const t=S.board.get(key);
+ if(!skipFeatures)for(let si=0;si<t.segs.length&&!bad;si++){const sg=t.segs[si];if((sg.type==='C'||sg.type==='R')&&!canComplete(key,si,counts,{n:150}))bad=true;}
+ for(const [ct,was] of cl){if(!bad&&was&&!cloisterOK(ct.x,ct.y,counts,tot))bad=true;}
+ if(!bad&&o.clo&&!cloisterOK(q.x,q.y,counts,tot))bad=true;
+ S.board.delete(key);return bad;
+}
+/* A road/city/cloister is "dead" when one of its open cells can't take ANY remaining tile: it can never be finished. */
+function meepleOptions(key,stats){
+ const t=S.board.get(key),out=[],counts=deckCounts();
+ t.segs.forEach((seg,si)=>{
+  if(seg.type==='F')return;                       // no farmers in this game
+  if(seg.type==='M'){
+   if(!cloisterOK(t.x,t.y,counts,S.deck.length)){if(stats)stats.dead++;return;}
+   out.push({si,type:'M',pt:seg.pt});return;
+  }
+  const f=getFeature(key,si);
+  if(f.meeples.length)return;
+  if(f.open>0&&!canComplete(key,si,counts,{n:200})){if(stats)stats.dead++;return;}
+  out.push({si,type:seg.type,pt:seg.pt});
+ });
+ return out;
+}
+function applyAwards(aws,final){
+ for(const a of aws){
+  for(const w of a.winners)S.players[w].score+=a.pts;
+  for(const m of a.meeples)S.players[m.p].meeples++;
+  S.meeples=S.meeples.filter(m=>!a.meeples.includes(m));
+  const who=a.winners.map(pname).join(' & ');
+  const what=a.kind==='farm'?'a farm':a.kind==='cloister'?'a cloister':'a '+a.kind;
+  log(`${who} ${final?'earned':'scored'} ${a.pts} for ${what}${final?' (final)':''}`,a.winners[0]);
+  let cx=0,cy=0;a.at.forEach(k=>{const [x,y]=k.split(',').map(Number);cx+=x+.5;cy+=y+.5;});
+  const pop={id:++S.popSeq,x:cx/a.at.length,y:cy/a.at.length,text:'+'+a.pts,color:PCOL[S.players[a.winners[0]].ci]};
+  S.pops.push({...pop,t:performance.now()});S.popLog.push(pop);if(S.popLog.length>8)S.popLog.shift();
+ }
+ dirty=true;updateUI();
+}
+function finalAwards(){
+ const done=new Set(),aws=[];
+ for(const m of S.meeples){
+  const t=S.board.get(m.key),seg=t.segs[m.si];
+  if(seg.type==='M'){aws.push({kind:'cloister',pts:cloisterCount(t),winners:[m.p],meeples:[m],at:[m.key]});continue;}
+  const f=getFeature(m.key,m.si),id=canon(f);if(done.has(id))continue;done.add(id);
+  if(f.type==='C')aws.push(award(f,f.tiles.size+f.shields,'city'));
+  else if(f.type==='R')aws.push(award(f,f.tiles.size,'road'));
+  else{const n=farmCities(f);if(n>0)aws.push(award(f,3*n,'farm'));else{const a=award(f,0,'farm');a.pts=0;S.meeples=S.meeples.filter(x=>!f.meeples.includes(x));}}
+ }
+ return aws;
+}
+
+/* ---------- turn flow ---------- */
+function startGame(n,mode,seats){
+ if(!seats){S.net.role='local';S.net.myIdx=0;$('leave').classList.add('hide');$('roomTag').textContent='';}
+ S.board=new Map();S.meeples=[];S.pops=[];S.popLog=[];S.logArr=[];S.placed=0;S.snaps=[];S.overShown=false;
+ S.players=[];
+ if(seats)seats.forEach((st,i)=>S.players.push({name:st.name,ai:!!st.bot,away:false,score:0,meeples:7,ci:i}));
+ else for(let i=0;i<n;i++)S.players.push({name:mode==='ai'?(i===0?'You':AINAMES[i-1]):'Player '+(i+1),ai:(mode==='ai'&&i>0)||!!window.__allAI,score:0,meeples:7,ci:i});
+ let deck=[];
+ for(const d of DEFS)for(let k=0;k<d.n;k++)deck.push(d);
+ const si=deck.findIndex(d=>d.id==='D');const start=deck.splice(si,1)[0];
+ for(let i=deck.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[deck[i],deck[j]]=[deck[j],deck[i]];}
+ S.deck=deck;
+ S.board.set('0,0',makeTile(0,0,orient(start,0)));
+ S.cur=0;S.lastKey='0,0';S.lastPlayer=-1;S.rot=0;S.options=[];S.hover=null;
+ view.cx=view.tx=.5;view.cy=view.ty=.5;view.s=Math.min(110,Math.max(70,Math.min(W,H)/6));
+ $('log').innerHTML='';log('A new game begins!');
+ $('setup').classList.add('hide');$('online').classList.add('hide');$('over').classList.add('hide');
+ startTurn();
+}
+function drawPlaceable(){
+ while(S.deck.length){
+  const d=S.deck.pop(),pl=placementsFor(d);
+  if(pl.length){const counts=deckCounts(),before=new Map(),memo=new Map(),good=pl.filter(q=>{const sg=q.x+','+q.y+'|'+orient(d,q.rot).sig;if(!memo.has(sg))memo.set(sg,unsafePlacement(d,q,counts,before));return !memo.get(sg);});S.relaxed=!good.length;S.legalOnly=new Set(pl.map(q=>q.x+','+q.y));const use=good.length?good:pl;S.validMap=new Map();for(const q of use){const k=q.x+','+q.y;if(!S.validMap.has(k))S.validMap.set(k,[]);S.validMap.get(k).push(q.rot);}return d;}
+  log(`Tile ${d.id} fits nowhere and was discarded.`);
+ }
+ return null;
+}
+function snapshot(){
+ return {board:new Map(S.board),players:S.players.map(p=>({...p})),meeples:S.meeples.map(m=>({...m})),deck:S.deck.slice(),
+  cur:S.cur,tile:S.tile,validMap:new Map([...S.validMap].map(([k,v])=>[k,v.slice()])),relaxed:S.relaxed,legalOnly:new Set(S.legalOnly||[]),
+  placed:S.placed,lastKey:S.lastKey,lastPlayer:S.lastPlayer};
+}
+function restoreSnap(sn){
+ const old=S.players;
+ S.board=new Map(sn.board);S.players=sn.players.map((p,i)=>({...p,ai:old[i]?old[i].ai:p.ai,away:old[i]?old[i].away:p.away,name:old[i]?old[i].name:p.name}));S.meeples=sn.meeples.map(m=>({...m}));S.deck=sn.deck.slice();
+ S.cur=sn.cur;S.tile=sn.tile;S.rot=0;S.validMap=new Map([...sn.validMap].map(([k,v])=>[k,v.slice()]));S.relaxed=sn.relaxed;S.legalOnly=new Set(sn.legalOnly);
+ S.placed=sn.placed;S.lastKey=sn.lastKey;S.lastPlayer=sn.lastPlayer;
+ S.phase='place';S.options=[];S.hover=null;S.hoverSpot=-1;S.busy=false;S.pops=[];
+}
+/* which snapshot would Undo go back to? (index into S.snaps, or -1) */
+function undoTarget(){
+ if(!canAct())return -1;
+ let i=S.snaps.length-1;
+ if(S.phase==='place')i--;                       // the top snapshot is this turn, with nothing done yet
+ else if(S.phase!=='meeple'&&S.phase!=='pick')return -1;
+ for(;i>=0;i--){const sn=S.snaps[i];if(!sn.players[sn.cur].ai)return i;}
+ return -1;
+}
+function undo(){
+ const i=undoTarget();if(i<0)return;
+ const sn=S.snaps[i],who=sn.players[sn.cur].name;
+ S.snaps.length=i;restoreSnap(sn);S.snaps.push(sn);
+ log(`↶ Undo: ${who} takes back their last move and holds the tile again.`,S.cur);
+ ensureVisible(0,0);updateUI();dirty=true;
+ if(S.players[S.cur].ai){S.busy=true;aiTurn();}
+}
+function beginPlace(def){
+ if(!def){endGame();return;}
+ S.tile=def;S.rot=0;S.phase='place';S.options=[];S.hoverSpot=-1;
+ S.snaps.push(snapshot());
+ if(S.players[S.cur].ai){S.busy=true;updateUI();aiTurn();}else{S.busy=false;updateUI();}
+ dirty=true;
+}
+function startTurn(){
+ S.options=[];S.hoverSpot=-1;S.hover=null;
+ if(S.players[S.cur].ai){S.busy=true;beginPlace(drawPlaceable());return;}
+ S.tile=null;S.rot=0;S.phase='pick';S.busy=false;updateUI();dirty=true;
+}
+function pickTile(){
+ if(S.phase!=='pick'||S.busy||!S.deck.length)return;
+ S.busy=true;
+ const cards=$('picker').querySelectorAll('.back');
+ setTimeout(()=>beginPlace(drawPlaceable()),150);
+}
+function doPlace(x,y,rot){
+ const o=orient(S.tile,rot),key=x+','+y;
+ S.board.set(key,makeTile(x,y,o));
+ S.lastKey=key;S.lastPlayer=S.cur;S.placed++;S.hover=null;
+ S.phase='meeple';
+ const st={dead:0};S.options=S.players[S.cur].meeples>0?meepleOptions(key,st):[];S.deadNote=st.dead;
+ ensureVisible(x,y);dirty=true;
+}
+function afterPlaceHuman(){
+ updateUI();
+}
+function placeMeeple(si){
+ const opt=S.options.find(o=>o.si===si);if(!opt)return;
+ S.meeples.push({p:S.cur,key:S.lastKey,si});
+ S.players[S.cur].meeples--;
+ log(`${pname(S.cur)} placed a ${MEEPLE_NAME[opt.type].toLowerCase()} ${WHERE[opt.type]}.`,S.cur);
+ S.options=[];finishTurn();
+}
+function finishTurn(){
+ S.busy=true;S.phase='score';S.options=[];
+ const aws=completions(S.lastKey);
+ applyAwards(aws);
+ const wait=aws.length?1300:350;
+ if(!S.deck.length){setTimeout(endGame,wait);return;}
+ S.cur=(S.cur+1)%S.players.length;
+ setTimeout(startTurn,wait);
+}
+function endGame(){
+ S.phase='over';S.busy=true;
+ applyAwards(finalAwards(),true);
+ showRanking(1800);
+ updateUI();
+}
+
+/* ---------- AI ---------- */
+const COST=[0,6,3.6,2.5,1.7,1.2,.8,.5];
+function potential(opt,f,key){
+ if(opt.type==='M')return 1.5+cloisterCount(S.board.get(key))*.8;
+ if(opt.type==='C')return (2*(f.tiles.size+f.shields)+1)*Math.pow(.72,Math.max(0,f.open-1))*.9;
+ if(opt.type==='R')return (f.tiles.size+1)*Math.pow(.75,Math.max(0,f.open-1))*.9;
+ const n=farmCities(f);return n*1.6+(S.deck.length<30?n*1.2:0)-.3;
+}
+function aiChoose(){
+ const me=S.cur,pl=S.players[me];let best=null;
+ const pts=[];
+ for(const [k,rots] of S.validMap){const [x,y]=k.split(',').map(Number);for(const r of rots)pts.push({x,y,rot:r});}
+ for(const c of pts){
+  const key=c.x+','+c.y;
+  S.board.set(key,makeTile(c.x,c.y,orient(S.tile,c.rot)));
+  const opts=[null];
+  if(pl.meeples>0)for(const o of meepleOptions(key))opts.push(o);
+  // bonus for extending my own unfinished features
+  let ext=0;
+  const t=S.board.get(key);
+  t.segs.forEach((sg,si)=>{if(sg.type==='C'||sg.type==='R'){const f=getFeature(key,si);if(f.meeples.some(m=>m.p===me))ext+=.5;}});
+  for(const opt of opts){
+   let mm=null;
+   if(opt){mm={p:me,key,si:opt.si};S.meeples.push(mm);}
+   const aws=completions(key);
+   let v=ext;
+   for(const a of aws){
+    for(const w of a.winners)v+=(w===me?a.pts:-.8*a.pts);
+    for(const m of a.meeples)v+=(m.p===me?1:0);
+   }
+   if(opt&&!aws.some(a=>a.meeples.includes(mm))){
+    const f=opt.type==='M'?null:getFeature(key,opt.si);
+    v+=potential(opt,f,key)-COST[pl.meeples]*(opt.type==='F'?1.8:1);
+   }
+   v+=Math.random()*.4;
+   if(mm)S.meeples.pop();
+   if(!best||v>best.v)best={v,x:c.x,y:c.y,rot:c.rot,opt};
+  }
+  S.board.delete(key);
+ }
+ return best;
+}
+async function aiTurn(){
+ await sleep(650);
+ const pick=aiChoose();
+ S.rot=pick.rot;
+ doPlace(pick.x,pick.y,pick.rot);
+ log(`${pname(S.cur)} placed tile ${S.tile.id}${S.relaxed?' (no fully safe spot was left, so the usual rules applied)':''}.`,S.cur);
+ updateUI();
+ await sleep(800);
+ if(pick.opt)placeMeeple(pick.opt.si);else finishTurn();
+}
+
+/* ---------- view ---------- */
+function ensureVisible(x,y){
+ const m=1.2,sx=(x+.5-view.cx)*view.s,sy=(y+.5-view.cy)*view.s;
+ if(Math.abs(sx)>W/2-m*view.s||Math.abs(sy)>H/2-m*view.s){view.tx=x+.5;view.ty=y+.5;}
+}
+function fit(){
+ let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+ for(const t of S.board.values()){x0=Math.min(x0,t.x);x1=Math.max(x1,t.x+1);y0=Math.min(y0,t.y);y1=Math.max(y1,t.y+1);}
+ view.tx=(x0+x1)/2;view.ty=(y0+y1)/2;
+ view.s=Math.max(30,Math.min(130,Math.min(W/(x1-x0+2),H/(y1-y0+2))));dirty=true;
+}
+const toWorld=(px,py)=>[(px-W/2)/view.s+view.cx,(py-H/2)/view.s+view.cy];
+function zoomAt(f,px,py){
+ const [wx,wy]=toWorld(px,py);view.s=Math.max(28,Math.min(200,view.s*f));
+ view.cx=wx-(px-W/2)/view.s;view.cy=wy-(py-H/2)/view.s;view.tx=view.cx;view.ty=view.cy;dirty=true;
+}
+function effRot(x,y){
+ const rs=S.validMap.get(x+','+y);if(!rs)return -1;
+ if(rs.includes(S.rot))return S.rot;
+ for(let k=1;k<4;k++){const r=(S.rot+k)%4;if(rs.includes(r))return r;}
+ return -1;
+}
+
+/* ---------- drawing ---------- */
+function draw(now){
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ ctx.fillStyle='#2a3a26';ctx.fillRect(0,0,W,H);
+ const s=view.s,ox=W/2-view.cx*s,oy=H/2-view.cy*s;
+ const x0=Math.floor(-ox/s),x1=Math.ceil((W-ox)/s),y0=Math.floor(-oy/s),y1=Math.ceil((H-oy)/s);
+ ctx.strokeStyle='rgba(255,255,255,.05)';ctx.lineWidth=1;ctx.beginPath();
+ for(let x=x0;x<=x1;x++){ctx.moveTo(ox+x*s,0);ctx.lineTo(ox+x*s,H);}
+ for(let y=y0;y<=y1;y++){ctx.moveTo(0,oy+y*s);ctx.lineTo(W,oy+y*s);}
+ ctx.stroke();
+ ctx.imageSmoothingQuality='high';
+ for(const t of S.board.values()){
+  const px=ox+t.x*s,py=oy+t.y*s;
+  if(px>W||py>H||px+s<0||py+s<0)continue;
+  ctx.drawImage(tileImg(t.o),px,py,s+.6,s+.6);
+  ctx.strokeStyle='rgba(0,0,0,.22)';ctx.lineWidth=1;ctx.strokeRect(px+.5,py+.5,s-1,s-1);
+ }
+ const human=isHuman();
+ if(S.phase==='place'&&human){
+  for(const [k,rots] of S.validMap){
+   const [x,y]=k.split(',').map(Number),px=ox+x*s,py=oy+y*s,strong=rots.includes(S.rot);
+   ctx.fillStyle=strong?'rgba(255,240,150,.16)':'rgba(255,240,150,.06)';ctx.fillRect(px,py,s,s);
+   ctx.setLineDash([6,5]);ctx.strokeStyle=strong?'rgba(255,238,140,.95)':'rgba(255,238,140,.4)';ctx.lineWidth=strong?2:1.5;
+   ctx.strokeRect(px+2,py+2,s-4,s-4);ctx.setLineDash([]);
+  }
+  // show what each open spot demands on each side
+  const BC={C:'#c98f55',R:'#f6ebc9',F:'#a3c76b'};
+  for(const [x,y] of frontier()){
+   for(let e=0;e<4;e++){const t=neighborEdge(x,y,e);if(!t)continue;
+    const a=P(e,.12,.04),b=P(e,.88,.04);
+    ctx.lineCap='round';ctx.beginPath();ctx.moveTo(ox+(x+a[0])*s,oy+(y+a[1])*s);ctx.lineTo(ox+(x+b[0])*s,oy+(y+b[1])*s);
+    ctx.strokeStyle='rgba(0,0,0,.6)';ctx.lineWidth=s*.095;ctx.stroke();ctx.strokeStyle=BC[t];ctx.lineWidth=s*.06;ctx.stroke();ctx.lineCap='butt';}
+  }
+  if(S.hover&&S.tile){
+   const [x,y]=S.hover,r=effRot(x,y);
+   if(r>=0){
+    ctx.globalAlpha=.82;ctx.drawImage(tileImg(orient(S.tile,r)),ox+x*s,oy+y*s,s,s);ctx.globalAlpha=1;
+    ctx.strokeStyle='#fff';ctx.lineWidth=2.5;ctx.strokeRect(ox+x*s+1,oy+y*s+1,s-2,s-2);}
+   else if(!S.board.has(x+','+y)&&[0,1,2,3].some(e=>neighborEdge(x,y,e))){
+    const o=orient(S.tile,S.rot),px=ox+x*s,py=oy+y*s;
+    ctx.globalAlpha=.55;ctx.drawImage(tileImg(o),px,py,s,s);ctx.globalAlpha=1;
+    ctx.fillStyle='rgba(200,30,30,.3)';ctx.fillRect(px,py,s,s);
+    ctx.lineCap='round';ctx.strokeStyle='#ff3b30';ctx.lineWidth=s*.07;
+    for(const m of mismatches(x,y,o)){const a=P(m.e,.08,.035),b=P(m.e,.92,.035);ctx.beginPath();ctx.moveTo(px+a[0]*s,py+a[1]*s);ctx.lineTo(px+b[0]*s,py+b[1]*s);ctx.stroke();}
+    ctx.lineCap='butt';ctx.strokeStyle='#ff3b30';ctx.lineWidth=2.5;ctx.strokeRect(px+1,py+1,s-2,s-2);
+   }
+  }
+ }
+ if(S.lastKey&&S.lastPlayer>=0&&S.board.has(S.lastKey)){
+  const t=S.board.get(S.lastKey);
+  ctx.strokeStyle=PCOL[S.players[S.lastPlayer].ci];ctx.lineWidth=3.5;
+  ctx.strokeRect(ox+t.x*s+2,oy+t.y*s+2,s-4,s-4);
+ }
+ for(const m of S.meeples){
+  const t=S.board.get(m.key),seg=t.segs[m.si];
+  drawMeeple(ctx,ox+(t.x+seg.pt[0])*s,oy+(t.y+seg.pt[1])*s,s*.42,PCOL[S.players[m.p].ci],seg.type==='F');
+ }
+ if(S.phase==='meeple'&&human&&S.options.length){
+  const t=S.board.get(S.lastKey),col=PCOL[S.players[S.cur].ci];
+  S.options.forEach((o,i)=>{
+   const px=ox+(t.x+o.pt[0])*s,py=oy+(t.y+o.pt[1])*s,hv=i===S.hoverSpot;
+   ctx.beginPath();ctx.arc(px,py,s*.2,0,6.3);ctx.fillStyle=hv?'rgba(255,255,255,.55)':'rgba(255,255,255,.28)';ctx.fill();
+   ctx.lineWidth=hv?3:1.5;ctx.setLineDash(hv?[]:[4,3]);ctx.strokeStyle='#fff';ctx.stroke();ctx.setLineDash([]);
+   drawMeeple(ctx,px,py,s*.38,col,o.type==='F',hv?1:.6);
+  });
+ }
+ // score pops
+ let anim=false;
+ S.pops=S.pops.filter(p=>now-p.t<2000);
+ for(const p of S.pops){
+  anim=true;const a=(now-p.t)/2000;
+  const px=ox+p.x*s,py=oy+p.y*s-a*s*.9;
+  ctx.globalAlpha=Math.min(1,(1-a)*1.6);ctx.font=`800 ${Math.round(s*.42)}px Cinzel,Georgia,serif`;ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.lineWidth=5;ctx.strokeStyle='rgba(0,0,0,.75)';ctx.strokeText(p.text,px,py);ctx.fillStyle=p.color==='#4b4b55'?'#ddd':p.color;ctx.fillText(p.text,px,py);ctx.globalAlpha=1;
+ }
+ return anim;
+}
+function loop(now){
+ const dx=view.tx-view.cx,dy=view.ty-view.cy;
+ if(Math.abs(dx)>.002||Math.abs(dy)>.002){view.cx+=dx*.16;view.cy+=dy*.16;dirty=true;}
+ if(dirty||S.pops.length){dirty=false;if(draw(now))dirty=true;}
+ requestAnimationFrame(loop);
+}
+function resize(){
+ const r=$('stage').getBoundingClientRect();dpr=Math.min(2,window.devicePixelRatio||1);
+ W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;dirty=true;
+}
+new ResizeObserver(resize).observe($('stage'));
+
+/* ---------- UI ---------- */
+function updatePreview(){
+ const c=$('prev'),x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,c.width,c.height);
+ if(!S.tile||S.phase==='over'){return;}
+ x.setTransform(c.width,0,0,c.height,0,0);const o=orient(S.tile,S.rot);drawArt(x,o,buildSegs(o).segs);
+}
+function updateUI(){
+ const cur=S.players[S.cur];
+ $('players').innerHTML=S.players.map((p,i)=>`<div class="pl ${i===S.cur&&S.phase!=='over'?'on':''}" style="--c:${PCOL[p.ci]}"><span class="dot"></span><b>${esc(p.name)}${p.away?' <small>(away)</small>':p.ai?' <small>(AI)</small>':''}${S.net.role!=='local'&&i===S.net.myIdx?' <small>(you)</small>':''}</b><span class="sc">${p.score}</span><div class="mp">${Array.from({length:7},(_,k)=>meepleSVG(PCOL[p.ci],k>=p.meeples)).join('')}</div></div>`).join('');
+ $('left').textContent=S.phase==='over'?'':`Tiles left: ${deckN()+(S.phase==='place'?1:0)}`;
+ const human=isHuman();
+ $('rot').disabled=!(S.phase==='place'&&human);
+ $('skip').disabled=!(S.phase==='meeple'&&human);
+ $('undo').disabled=!(human&&(S.net.role==='client'?S.undoOK:undoTarget()>=0));
+ $('skip').textContent=S.phase==='meeple'&&!S.options.length?'End turn (S)':'No meeple (S)';
+ let b='',h='';
+ if(S.phase==='over'){b='Game over';}
+ else if(cur.ai){b=`${esc(cur.name)} is ${S.phase==='place'?'thinking…':'playing…'}`;}
+ else if(S.net.role!=='local'&&S.cur!==S.net.myIdx){b=`${esc(cur.name)} is ${S.phase==='pick'?'picking a tile…':S.phase==='place'?'placing a tile…':S.phase==='meeple'?'choosing a meeple…':'…'}`;}
+ else if(S.phase==='pick'){b=(S.net.role==='local'&&S.players.every(p=>!p.ai)?esc(cur.name)+': ':'')+'Pick a face-down tile<small>Choose any card to turn it over</small>';}
+ else if(S.phase==='place'){b=S.net.role!=='local'||(S.players.length>1&&!S.players.every(p=>!p.ai))?'Your turn':`${esc(cur.name)}'s turn`;b+='<small>Place the tile on a highlighted spot · R rotates</small>';}
+ else if(S.phase==='meeple'){b=(S.net.role==='local'&&S.players.every(p=>!p.ai)?esc(cur.name)+': ':'')+'Place a meeple?'+`<small>${S.options.length?'Tap a spot on the new tile, or skip':'No meeple can go here'}</small>`;}
+ else if(S.phase==='setup')b='Tilelands';
+ else b='Scoring…';
+ $('banner').innerHTML=b;
+ $('cv').classList.toggle('pick',human);
+ if(S.phase==='place'&&human)h=(S.relaxed?'No fully safe spot is left, so any matching spot is allowed this turn. ':'')+'Coloured bars show what each open spot needs: brown = city, cream = road, green = field. Faint outlines fit only if rotated.';
+ else if(S.phase==='meeple'&&human&&S.options.length)h=`You have ${cur.meeples} meeple${cur.meeples===1?'':'s'} left. Hover a spot for details.`;
+ else if(S.phase==='meeple'&&human)h='No meeple can go here. Press End turn, or Undo to move the tile.';
+ if(S.phase==='meeple'&&human&&S.deadNote)h+=(h?' ':'')+`${S.deadNote} spot${S.deadNote>1?'s are':' is'} unavailable: that city, road or cloister can never be completed with the tiles left.`;
+ $('hint').textContent=h;
+ renderPicker();
+ updatePreview();dirty=true;
+ scheduleSync();
+}
+function renderPicker(){
+ const el=$('picker'),show=S.phase==='pick'&&isHuman()&&deckN()>0;
+ el.classList.toggle('hide',!show);
+ if(!show){el.innerHTML='';return;}
+ const n=Math.min(5,deckN());
+ if(el.children.length!==n+1){el.innerHTML=Array.from({length:n},(_,i)=>`<button class="back" data-i="${i}" title="Turn this tile over">?</button>`).join('')+'<small>Pick a tile</small>';}
+}
+function describe(o){
+ const f=o.type==='M'?null:getFeature(S.lastKey,o.si);
+ const nm=MEEPLE_NAME[o.type]+' '+WHERE[o.type];
+ if(o.type==='M')return `${nm} — worth ${cloisterCount(S.board.get(S.lastKey))} now, 9 when surrounded.`;
+ if(o.type==='C')return `${nm}: ${f.tiles.size} tile${f.tiles.size>1?'s':''}, ${f.open} open end${f.open===1?'':'s'}${f.open===0?' (complete!)':''}.`;
+ if(o.type==='R')return `${nm}: ${f.tiles.size} tile${f.tiles.size>1?'s':''}, ${f.open} open end${f.open===1?'':'s'}${f.open===0?' (complete!)':''}. `;
+ return `${nm}: scores at game end, 3 per completed city it touches (${farmCities(f)} now). Stays on the board.`;
+}
+
+/* ---------- input ---------- */
+const ox_=e=>e.clientX-cv.getBoundingClientRect().left,oy_=e=>e.clientY-cv.getBoundingClientRect().top;
+const ptrs=new Map();let drag=null,pinch=null;
+const dist=()=>{const a=[...ptrs.values()];return Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)||1;};
+function spotAt(px,py){
+ if(!S.options.length)return -1;
+ const t=S.board.get(S.lastKey),s=view.s,ox=W/2-view.cx*s,oy=H/2-view.cy*s;let best=-1,bd=s*.26;
+ S.options.forEach((o,i)=>{const d=Math.hypot(px-(ox+(t.x+o.pt[0])*s),py-(oy+(t.y+o.pt[1])*s));if(d<bd){bd=d;best=i;}});
+ return best;
+}
+function hoverAt(px,py){
+ if(!isHuman())return;
+ if(S.phase==='place'){const [wx,wy]=toWorld(px,py),c=[Math.floor(wx),Math.floor(wy)];
+  if(!S.hover||S.hover[0]!==c[0]||S.hover[1]!==c[1]){S.hover=c;dirty=true;$('hint').textContent=placeHint(c)||'Hover an open spot to preview the tile.';}}
+ else if(S.phase==='meeple'){const i=spotAt(px,py);
+  if(i!==S.hoverSpot){S.hoverSpot=i;dirty=true;$('hint').textContent=i>=0?describe(S.options[i]):`You have ${S.players[S.cur].meeples} meeples left. Hover a spot for details.`;}}
+}
+function clickAt(px,py,type){
+ if(!isHuman())return;
+ if(S.phase==='place'){
+  const [wx,wy]=toWorld(px,py),c=[Math.floor(wx),Math.floor(wy)];
+  if(type==='touch'&&(!S.hover||S.hover[0]!==c[0]||S.hover[1]!==c[1])){S.hover=c;dirty=true;$('hint').textContent=placeHint(c);return;}
+  const r=effRot(c[0],c[1]);
+  if(r>=0){act({t:'place',x:c[0],y:c[1],rot:r});}
+  else{$('hint').textContent=placeHint(c)||'Tiles must touch the ones already placed.';}
+ }else if(S.phase==='meeple'){
+  const i=spotAt(px,py);
+  if(i>=0){
+   if(type==='touch'&&S.hoverSpot!==i){S.hoverSpot=i;$('hint').textContent=describe(S.options[i]);dirty=true;return;}
+   act({t:'meeple',si:S.options[i].si});
+  }
+ }
+}
+cv.addEventListener('pointerdown',e=>{
+ try{cv.setPointerCapture(e.pointerId);}catch(_){}ptrs.set(e.pointerId,{x:ox_(e),y:oy_(e)});
+ if(ptrs.size===1)drag={sx:ox_(e),sy:oy_(e),cx:view.cx,cy:view.cy,moved:false};
+ else{drag=null;pinch={d:dist(),s:view.s};}
+});
+cv.addEventListener('pointermove',e=>{
+ if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,{x:ox_(e),y:oy_(e)});
+ if(pinch&&ptrs.size===2){view.s=Math.max(28,Math.min(200,pinch.s*dist()/pinch.d));dirty=true;return;}
+ if(drag){
+  const dx=ox_(e)-drag.sx,dy=oy_(e)-drag.sy;
+  if(!drag.moved&&Math.hypot(dx,dy)>6)drag.moved=true;
+  if(drag.moved){view.cx=view.tx=drag.cx-dx/view.s;view.cy=view.ty=drag.cy-dy/view.s;dirty=true;return;}
+ }
+ if(e.pointerType==='mouse')hoverAt(ox_(e),oy_(e));
+});
+cv.addEventListener('pointerup',e=>{
+ if(drag&&!drag.moved&&!pinch)clickAt(ox_(e),oy_(e),e.pointerType);
+ ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;drag=null;
+});
+cv.addEventListener('pointercancel',e=>{ptrs.delete(e.pointerId);pinch=null;drag=null;});
+cv.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&S.hover){S.hover=null;dirty=true;}});
+cv.addEventListener('wheel',e=>{e.preventDefault();zoomAt(Math.exp(-e.deltaY*.0015),ox_(e),oy_(e));},{passive:false});
+cv.addEventListener('contextmenu',e=>{e.preventDefault();rotate();});
+function rotate(){if(S.phase==='place'&&isHuman()){S.rot=(S.rot+1)%4;updateUI();if(S.hover)$('hint').textContent=placeHint(S.hover);}}
+function skip(){if(S.phase==='meeple'&&isHuman())act({t:'skip'});}
+$('rot').onclick=rotate;$('skip').onclick=skip;$('undo').onclick=requestUndo;
+$('zin').onclick=()=>zoomAt(1.25,W/2,H/2);$('zout').onclick=()=>zoomAt(.8,W/2,H/2);$('zfit').onclick=fit;
+addEventListener('keydown',e=>{
+ if(/INPUT|TEXTAREA/.test((e.target.tagName||'')))return;
+ if(e.key==='r'||e.key==='R'||e.key===' '){e.preventDefault();rotate();}
+ else if(e.key==='s'||e.key==='S'||e.key==='Enter')skip();
+ else if((e.key==='u'||e.key==='U')&&!/INPUT|TEXTAREA/.test((e.target.tagName||'')))requestUndo();
+ else if(e.key==='+'||e.key==='=')zoomAt(1.2,W/2,H/2);
+ else if(e.key==='-')zoomAt(.83,W/2,H/2);
+ else if(e.key==='f'||e.key==='F')fit();
+ else if(S.phase==='pick'&&e.key>='1'&&e.key<='5')requestPick();
+});
+for(const [id,setter] of [['segN',v=>setupN=+v],['segM',v=>setupMode=v]]){
+ $(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  $(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));setter(b.dataset.v);});
+}
+$('picker').addEventListener('click',e=>{if(e.target.closest('.back'))requestPick();});
+$('start').onclick=()=>startGame(setupN,setupMode);
+$('again').onclick=()=>{$('over').classList.add('hide');if(S.net.role==='host')restartOnline();else $('setup').classList.remove('hide');};
+
+/* ---------- actions: every move goes through act() so online play can route it to the host ---------- */
+function canAct(){return S.phase!=='setup'&&S.phase!=='over'&&!S.players[S.cur].ai&&!S.busy;}
+function act(a){
+ if(S.net.role==='client'){if(OL.conn&&OL.conn.open)OL.conn.send({t:'act',a});return;}
+ execAct(a,S.net.role==='host'?S.net.myIdx:S.cur);
+}
+function execAct(a,from){
+ if(!a||typeof a!=='object'||!canAct()||from!==S.cur)return;
+ switch(a.t){
+  case 'pick':pickTile();break;
+  case 'place':{
+   if(S.phase!=='place')return;
+   const rs=S.validMap.get(a.x+','+a.y);if(!rs||!rs.includes(a.rot))return;
+   S.busy=true;S.rot=a.rot;doPlace(a.x,a.y,a.rot);S.busy=false;afterPlaceHuman();break;}
+  case 'meeple':if(S.phase==='meeple')placeMeeple(a.si);break;
+  case 'skip':if(S.phase==='meeple'){log(`${pname(S.cur)} placed no meeple.`,S.cur);S.options=[];finishTurn();}break;
+  case 'undo':undo();break;
+ }
+}
+function requestPick(){if(S.phase==='pick'&&isHuman())act({t:'pick'});}
+function requestUndo(){if(isHuman()&&(S.net.role==='client'?S.undoOK:undoTarget()>=0))act({t:'undo'});}
+
+/* ---------- online play: PeerJS data channels, the host's browser is the referee ---------- */
+const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}]};
+const OL={peer:null,role:null,code:null,seats:[],conn:null,you:0};
+const DEF_BY={};for(const d of DEFS)DEF_BY[d.id]=d;
+const cleanName=s=>String(s||'').replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,14);
+const genCode=()=>{const a='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let c='';for(let i=0;i<5;i++)c+=a[Math.random()*a.length|0];return c;};
+const lsGet=k=>{try{return localStorage.getItem(k);}catch(_){return null;}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v);}catch(_){}};
+const olMsg=(t,bad)=>{const m=$('olMsg');m.textContent=t||'';m.classList.toggle('bad',!!bad);};
+const olView=v=>{$('olMenu').classList.toggle('hide',v!=='menu');$('olLobby').classList.toggle('hide',v!=='lobby');};
+function errText(e){
+ const t=e&&e.type;
+ if(t==='peer-unavailable')return 'No room found with that code. Check it and try again.';
+ if(t==='network'||t==='server-error'||t==='socket-error'||t==='socket-closed')return "Couldn't reach the matchmaking server. Online play needs a normal internet connection and the game opened from a regular website, not from inside the Claude page viewer.";
+ if(t==='browser-incompatible')return "This browser can't do peer-to-peer connections.";
+ return 'Connection problem: '+(t||'unknown')+'.';
+}
+
+function serialize(){
+ return {
+  players:S.players.map(p=>({name:p.name,ai:p.ai,away:!!p.away,score:p.score,meeples:p.meeples,ci:p.ci})),
+  tiles:[...S.board.values()].map(t=>({x:t.x,y:t.y,id:t.o.id,rot:t.o.rot})),
+  meeples:S.meeples,cur:S.cur,phase:S.phase,busy:S.busy,deckN:S.deck.length,tileId:S.tile?S.tile.id:null,
+  valid:S.phase==='place'?[...S.validMap.entries()]:[],relaxed:!!S.relaxed,legal:S.phase==='place'?[...(S.legalOnly||[])]:[],
+  options:S.options.map(o=>({si:o.si,type:o.type})),deadNote:S.deadNote||0,lastKey:S.lastKey,lastPlayer:S.lastPlayer,placed:S.placed,
+  undo:undoTarget()>=0,log:S.logArr.slice(-40),pops:S.popLog||[],room:OL.code
+ };
+}
+let syncT=null;
+function scheduleSync(){
+ if(S.net.role!=='host'||syncT)return;
+ syncT=setTimeout(()=>{syncT=null;broadcastState();},30);
+}
+function broadcastState(){
+ if(S.net.role!=='host'||S.phase==='setup')return;
+ const st=serialize();
+ OL.seats.forEach((seat,i)=>{if(seat.conn&&seat.conn.open)seat.conn.send({t:'state',you:i,s:st});});
+}
+function applyState(st){
+ const prevTile=S.tile?S.tile.id:null,prevPhase=S.phase,prevLast=S.lastKey;
+ S.players=st.players;S.cur=st.cur;S.phase=st.phase;S.busy=st.busy;S.deckN=st.deckN;
+ const b=new Map();
+ for(const t of st.tiles)b.set(t.x+','+t.y,makeTile(t.x,t.y,orient(DEF_BY[t.id],t.rot)));
+ S.board=b;S.meeples=st.meeples;S.lastKey=st.lastKey;S.lastPlayer=st.lastPlayer;S.placed=st.placed;
+ S.tile=st.tileId?DEF_BY[st.tileId]:null;
+ S.validMap=new Map(st.valid);S.relaxed=st.relaxed;S.legalOnly=new Set(st.legal);
+ const lt=b.get(S.lastKey);
+ S.options=lt?st.options.map(o=>({si:o.si,type:o.type,pt:lt.segs[o.si].pt})):[];
+ S.deadNote=st.deadNote;S.undoOK=st.undo;S.hoverSpot=-1;
+ if(S.tile&&(S.tile.id!==prevTile||(prevPhase!=='place'&&st.phase==='place')))S.rot=0;
+ if(S.phase!=='place')S.hover=null;
+ // log and score pops
+ const L=$('log');L.innerHTML='';
+ for(const e of st.log){const d=document.createElement('div');d.textContent=e.m;d.style.setProperty('--c',e.pi==null||!S.players[e.pi]?'#999':PCOL[S.players[e.pi].ci]);L.prepend(d);}
+ for(const p of st.pops)if(p.id>(S.seenPop||0)){S.seenPop=p.id;S.pops.push({x:p.x,y:p.y,text:p.text,color:p.color,t:performance.now()});}
+ $('setup').classList.add('hide');$('online').classList.add('hide');
+ $('leave').classList.remove('hide');$('roomTag').textContent='Room '+(st.room||OL.code||'');
+ if(S.phase==='over'){if(!S.overShown){S.overShown=true;showRanking(1800);}}
+ else{S.overShown=false;$('over').classList.add('hide');}
+ if(S.lastKey&&S.lastKey!==prevLast&&S.board.has(S.lastKey)){const t=S.board.get(S.lastKey);ensureVisible(t.x,t.y);}
+ updateUI();dirty=true;
+}
+/* a player dropped: the computer plays for them until they come back */
+function takeOver(idx){
+ if(S.net.role!=='host'||S.cur!==idx||S.busy||S.phase==='setup'||S.phase==='over')return;
+ if(S.phase==='pick'){S.busy=true;beginPlace(drawPlaceable());}
+ else if(S.phase==='place'){S.busy=true;aiTurn();}
+ else if(S.phase==='meeple'){S.busy=true;finishTurn();}
+}
+
+/* ----- lobby ----- */
+function renderSeats(){
+ $('olSeats').innerHTML=OL.seats.map((s,i)=>`<li><span class="dot" style="--c:${PCOL[i]}"></span><span class="nm">${esc(s.name)}${i===0?' <small>(host)</small>':''}${s.bot?' <small>(computer)</small>':''}${i===OL.you?' <small>· you</small>':''}</span>${OL.role==='host'&&s.bot?`<button class="x" data-rm="${i}" title="Remove">✕</button>`:''}</li>`).join('');
+ const host=OL.role==='host';
+ $('olHostBtns').classList.toggle('hide',!host);
+ $('olAddBot').disabled=OL.seats.length>=5;
+ $('olStart').disabled=OL.seats.length<2;
+ $('olWait').textContent=host?(OL.seats.length<2?'Waiting for friends to join… share the code above.':'Ready when you are.'):'Connected. Waiting for the host to start the game…';
+}
+function lobbyBroadcast(){
+ const seats=OL.seats.map(s=>({name:s.name,bot:s.bot}));
+ OL.seats.forEach((s,i)=>{if(s.conn&&s.conn.open)s.conn.send({t:'lobby',seats,you:i});});
+ renderSeats();
+}
+function createRoom(){
+ const name=cleanName($('olName').value)||'Host';lsSet('tl-name',name);
+ if(typeof Peer==='undefined'){olMsg('The online-play library could not be loaded. Check your connection and reload.',true);return;}
+ olMsg('Creating a room…');
+ let tries=0;
+ const attempt=()=>{
+  const code=genCode(),peer=new Peer('tilelands-'+code,{config:ICE});
+  peer.on('open',()=>{
+   OL.peer=peer;OL.role='host';OL.code=code;OL.you=0;OL.seats=[{name,bot:false,conn:null}];
+   $('olRoom').textContent=code;olMsg('');olView('lobby');renderSeats();
+  });
+  peer.on('connection',hostConn);
+  peer.on('error',e=>{
+   if(e.type==='unavailable-id'&&++tries<6){try{peer.destroy();}catch(_){}attempt();}
+   else olMsg(errText(e),true);
+  });
+  peer.on('disconnected',()=>{try{peer.reconnect();}catch(_){}});
+ };
+ attempt();
+}
+function seatOf(conn){return OL.seats.findIndex(s=>s.conn===conn);}
+function hostConn(conn){
+ conn.on('data',m=>{
+  if(!m||typeof m!=='object')return;
+  if(m.t==='hello')hostHello(conn,cleanName(m.name)||'Player');
+  else if(m.t==='act'){const i=seatOf(conn);if(i>=0&&S.phase!=='setup')execAct(m.a,i);}
+ });
+ conn.on('close',()=>hostGone(conn));
+ conn.on('error',()=>hostGone(conn));
+}
+function hostHello(conn,name){
+ const running=S.net.role==='host'&&S.phase!=='setup';
+ if(running){
+  const idx=S.players.findIndex(p=>p.away&&p.name.toLowerCase()===name.toLowerCase());
+  if(idx<0){conn.send({t:'reject',msg:'That game has already started. To rejoin, use the exact name you had before.'});setTimeout(()=>conn.close(),300);return;}
+  OL.seats[idx].conn=conn;S.players[idx].away=false;S.players[idx].ai=false;
+  conn.send({t:'welcome',you:idx});
+  log(`${S.players[idx].name} is back in the game.`,idx);
+  updateUI();return;
+ }
+ if(OL.seats.length>=5){conn.send({t:'reject',msg:'This room is full (5 players).'});setTimeout(()=>conn.close(),300);return;}
+ let nm=name,k=2;while(OL.seats.some(s=>s.name.toLowerCase()===nm.toLowerCase()))nm=name+' ('+(k++)+')';
+ OL.seats.push({name:nm,bot:false,conn});
+ conn.send({t:'welcome',you:OL.seats.length-1});
+ lobbyBroadcast();
+}
+function hostGone(conn){
+ const i=seatOf(conn);if(i<0)return;
+ const running=S.net.role==='host'&&S.phase!=='setup';
+ if(!running){OL.seats.splice(i,1);lobbyBroadcast();return;}
+ OL.seats[i].conn=null;
+ if(S.phase==='over'||S.players[i].ai)return;
+ S.players[i].away=true;S.players[i].ai=true;
+ log(`${S.players[i].name} disconnected. The computer plays for them until they rejoin with the same name.`,i);
+ updateUI();takeOver(i);
+}
+function startOnline(){
+ if(OL.role!=='host'||OL.seats.length<2)return;
+ S.net.role='host';S.net.myIdx=0;
+ startGame(null,null,OL.seats.map(s=>({name:s.name,bot:s.bot})));
+ $('online').classList.add('hide');$('leave').classList.remove('hide');$('roomTag').textContent='Room '+OL.code;
+}
+function restartOnline(){
+ // same room, same seats; anyone who has left becomes a computer player
+ OL.seats.forEach((st,i)=>{if(i>0&&!st.conn)st.bot=true;});
+ startGame(null,null,OL.seats.map(st=>({name:st.name,bot:st.bot})));
+}
+function joinRoom(){
+ const name=cleanName($('olName').value)||'Player',code=($('olCode').value||'').trim().toUpperCase();
+ lsSet('tl-name',name);
+ if(!/^[A-Z0-9]{5}$/.test(code)){olMsg('Room codes are 5 letters or numbers, like K7QMA.',true);return;}
+ if(typeof Peer==='undefined'){olMsg('The online-play library could not be loaded. Check your connection and reload.',true);return;}
+ olMsg('Connecting…');
+ let ok=false;
+ const peer=new Peer(undefined,{config:ICE});OL.peer=peer;
+ const timer=setTimeout(()=>{if(!ok){olMsg("Couldn't reach that room. Check the code, or try again in a moment.",true);try{peer.destroy();}catch(_){}}},15000);
+ peer.on('open',()=>{
+  const conn=peer.connect('tilelands-'+code,{serialization:'json',reliable:true});OL.conn=conn;
+  conn.on('open',()=>conn.send({t:'hello',name}));
+  conn.on('data',m=>{ok=true;clearTimeout(timer);clientMsg(m,code);});
+  conn.on('close',hostLeft);
+ });
+ peer.on('error',e=>{clearTimeout(timer);olMsg(errText(e),true);});
+}
+function clientMsg(m,code){
+ if(!m||typeof m!=='object')return;
+ if(m.t==='welcome'){OL.role='client';OL.code=code;OL.you=m.you;S.net.role='client';S.net.myIdx=m.you;$('olRoom').textContent=code;olMsg('');olView('lobby');renderSeats();}
+ else if(m.t==='lobby'){OL.seats=m.seats;OL.you=m.you;S.net.myIdx=m.you;renderSeats();}
+ else if(m.t==='state'){OL.you=m.you;S.net.myIdx=m.you;S.net.role='client';applyState(m.s);}
+ else if(m.t==='reject'){olMsg(m.msg,true);try{OL.peer.destroy();}catch(_){}OL.role=null;S.net.role='local';}
+}
+function hostLeft(){
+ if(OL.role!=='client')return;
+ S.busy=true;S.phase='over';S.overShown=true;
+ $('overTitle').textContent='The host left the room';$('rank').innerHTML='';$('overNote').textContent='The game has ended.';
+ $('again').style.display='none';$('overLeave').style.display='';$('over').classList.remove('hide');
+ updateUI();
+}
+function showRanking(delay){
+ const order=S.players.map((p,i)=>i).sort((a,b)=>S.players[b].score-S.players[a].score);
+ const top=S.players[order[0]].score,winners=order.filter(i=>S.players[i].score===top),net=S.net.role!=='local';
+ const w=S.players[winners[0]];
+ $('overTitle').textContent=winners.length>1?'A tie!':net?(winners[0]===S.net.myIdx?'You win!':w.name+' wins'):((w.ai||(S.players.length>1&&w.name!=='You'))?w.name+' wins':'You win!');
+ $('rank').innerHTML=order.map(i=>{const p=S.players[i];return `<li class="${p.score===top?'win':''}" style="--c:${PCOL[p.ci]}"><span class="dot"></span><span>${esc(p.name)}</span><span class="s">${p.score}</span></li>`;}).join('');
+ $('again').style.display=S.net.role==='client'?'none':'';
+ $('overNote').textContent=S.net.role==='client'?'Waiting for the host to start another game…':'';
+ $('overLeave').style.display=net?'':'none';
+ setTimeout(()=>{if(S.phase==='over')$('over').classList.remove('hide');},delay);
+}
+$('olCreate').onclick=createRoom;$('olJoin').onclick=joinRoom;
+$('olBack').onclick=()=>{$('online').classList.add('hide');$('setup').classList.remove('hide');};
+$('olCode').addEventListener('input',e=>{e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'');});
+$('olCode').addEventListener('keydown',e=>{if(e.key==='Enter')joinRoom();});
+$('olAddBot').onclick=()=>{if(OL.seats.length>=5)return;const used=OL.seats.filter(s=>s.bot).length;OL.seats.push({name:AINAMES[used%AINAMES.length],bot:true,conn:null});lobbyBroadcast();};
+$('olSeats').addEventListener('click',e=>{const b=e.target.closest('[data-rm]');if(!b||OL.role!=='host')return;OL.seats.splice(+b.dataset.rm,1);lobbyBroadcast();});
+$('olStart').onclick=startOnline;
+$('olLeave').onclick=()=>location.reload();
+$('leave').onclick=()=>location.reload();
+$('overLeave').onclick=()=>location.reload();
+const copy=(t,btn)=>{const old=btn.textContent;const done=ok=>{btn.textContent=ok?'Copied!':'Select & copy it manually';setTimeout(()=>btn.textContent=old,1600);};
+ try{navigator.clipboard.writeText(t).then(()=>done(true),()=>done(false));}catch(_){done(false);}};
+$('olCopyCode').onclick=e=>copy(OL.code,e.target);
+$('olCopyLink').onclick=e=>{
+ let base=location.href.split('#')[0].split('?')[0];
+ copy(base+'?room='+OL.code,e.target);
+};
+$('olOpen').onclick=()=>{$('setup').classList.add('hide');$('online').classList.remove('hide');olView('menu');olMsg('');$('olName').focus();};
+$('olName').value=lsGet('tl-name')||'';
+{const q=(location.search.match(/[?&]room=([A-Za-z0-9]{5})/)||[])[1];
+ if(q){$('setup').classList.add('hide');$('online').classList.remove('hide');$('olCode').value=q.toUpperCase();olView('menu');}}
+
+resize();
+S.players=[{name:'You',ai:false,score:0,meeples:7,ci:0}];
+S.board.set('0,0',makeTile(0,0,orient(DEFS[3],0)));
+$('banner').textContent='Tilelands';
+updateUI();
+requestAnimationFrame(loop);
+window.__S=S;window.__dbg={act,OL,serialize,applyState,execAct,cloisterOK,unsafePlacement,canComplete,deckCounts,makeTile,deadPool,meepleOptions,startGame,aiChoose,getFeature,buildSegs,orient,DEFS,placementsFor};
+})();
+</script>
+</body>
+</html>
